@@ -1,0 +1,167 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                  String              @id @default(uuid())
+  clerkUserID         String              @unique
+  email               String              @unique
+  name                String?
+  imageURL            String?
+  role                UserRole            @default(UNASSIGNED)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  //  Patient-specific fields
+  credits             Int                 @default(2)
+
+
+  // Doctor
+  specialization      String?
+  experienceYears     Int?
+  credentials         String?
+  description         String?
+  verificationStatus  VerificationStatus? @default(PENDING)
+  doctorAppointments  Appointment[]       @relation("DoctorAppointments")
+  patientAppointments Appointment[]       @relation("PatientAppointments")
+  availabilitySlots   AvailabilitySlot[]
+  transactions        CreditTransaction[]
+  payouts  Payout[]
+  supportTickets SupportTicket[] 
+  reviews        Review[]
+}
+
+
+model AvailabilitySlot {
+  id        String     @id @default(uuid())
+  doctorID  String
+  startTime DateTime
+  endTime   DateTime
+  status    SlotStatus @default(AVAILABLE)
+  doctor    User       @relation(fields: [doctorID], references: [id], onDelete: Cascade)
+  @@index([doctorID, startTime])
+}
+
+
+model Appointment {
+  id                 String            @id @default(uuid())
+  patientID          String
+  doctorID           String
+  startTime          DateTime
+  endTime            DateTime
+  status             AppointmentStatus @default(SCHEDULED)
+  notes              String?
+  patientDescription String?
+
+  videoSessionID     String?
+  videoAccessToken   String?
+  
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  doctor             User              @relation("DoctorAppointments", fields: [doctorID], references: [id])
+  patient            User              @relation("PatientAppointments", fields: [patientID], references: [id])
+  @@index([status, startTime])
+  @@index([doctorID, startTime])
+}
+
+
+model CreditTransaction {
+  id        String          @id @default(uuid())
+  userID    String
+  amount    Int
+  type      TransactionType
+  packageID String?
+  createdAt DateTime        @default(now())
+  user      User            @relation(fields: [userID], references: [id], onDelete: Cascade)
+}
+
+enum UserRole {
+  ADMIN
+  USER
+  DOCTOR
+  UNASSIGNED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+
+enum SlotStatus {
+  AVAILABLE
+  BOOKED
+  BLOCKED
+}
+
+
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+
+enum TransactionType {
+  CREDIT_PURCHASE
+  APPOINTMENT_DEDUCTION
+  ADMIN_ADJUSTMENT
+}
+
+model Payout {
+  id              String        @id @default(uuid())
+  doctorID        String
+  doctor          User          @relation(fields: [doctorID], references: [id], onDelete: Cascade)
+  amount          Float         // Total payout amount in USD
+  credits         Int           // Number of credits being paid out
+  platformFee     Float         // Platform fee deducted (2 USD per credit)
+  netAmount       Float         // Amount doctor receives (8 USD per credit)
+  paypalEmail     String        // Doctor's PayPal email for payout
+  status          PayoutStatus  @default(PROCESSING)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  processedAt     DateTime?     // When admin marked it as processed
+  processedBy     String?       // Admin who processed it
+
+  @@index([status, createdAt])
+  @@index([doctorID, status])
+}
+
+enum PayoutStatus {
+  PROCESSING
+  PROCESSED
+}
+
+
+model SupportTicket {
+  id          String   @id @default(uuid())
+  clerkUserID String?  // Optional for guests
+  user        User?    @relation(fields: [clerkUserID], references: [clerkUserID], onDelete: Cascade)
+  name        String
+  email       String
+  subject     String
+  message     String   @db.Text
+  status      String   @default("open")
+  createdAt   DateTime @default(now())
+}
+
+model Review {
+  id          String   @id @default(uuid())
+  clerkUserID String   // Required for reviews
+  user        User     @relation(fields: [clerkUserID], references: [clerkUserID], onDelete: Cascade)
+  rating      Int
+  comment     String   @db.Text
+  createdAt   DateTime @default(now())
+}
